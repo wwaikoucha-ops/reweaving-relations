@@ -1,0 +1,39 @@
+name: Deploy Reweaving Relations
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Download and verify original runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2026.12.11 --repo "$GITHUB_REPOSITORY" --pattern reweaving-relations-runtime.zip
+          echo "37416692c7a2b4829dacbbe29214aa9c2e6158602b1a25f91db892e670835a72  reweaving-relations-runtime.zip" | sha256sum -c -
+          unzip -q reweaving-relations-runtime.zip -d _site
+          test -f _site/index.html
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish website
+        id: deployment
+        uses: actions/deploy-pages@v4
