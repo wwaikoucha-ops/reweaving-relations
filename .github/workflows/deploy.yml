@@ -76,6 +76,45 @@ jobs:
           assert html.count('</body>') == 1
           p.write_text(html.replace('</body>', '<script defer src="../../online-interaction.js?v=20261221-1"></script></body>'))
           PY
+      - name: Shorten artwork preparation and transition
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          app=Path('_site/releases/live-20261207-4/browser-app.mjs')
+          s=app.read_text()
+          def replace(old,new):
+              global s
+              assert s.count(old)==1, f"Expected one match: {old[:100]}"
+              s=s.replace(old,new,1)
+          replace("function ensureWorker(){if(readyPromise)return readyPromise;readyPromise=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject});worker=new Worker('./computation-worker.js');worker.onmessage=onMessage;worker.onerror=e=>fail('Artwork engine failed to start. '+e.message);worker.postMessage({type:'init'});return readyPromise}", """function resetEngine(message){const reject=rejectReady;worker?.terminate();worker=null;readyPromise=null;resolveReady=null;rejectReady=null;reject?.(Error(message))}
+          function ensureWorker(){
+           if(readyPromise)return readyPromise;
+           const pending=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject});
+           readyPromise=pending;
+           try{
+            const activeWorker=worker=new Worker('./computation-worker.js');
+            activeWorker.onmessage=e=>{if(worker===activeWorker)onMessage(e)};
+            activeWorker.onerror=e=>{if(worker!==activeWorker)return;const initialising=!!resolveReady;const message='Artwork engine failed to start. '+e.message;resetEngine(message);if(!initialising&&(loading||phase!=='idle'))fail(message)};
+            activeWorker.postMessage({type:'init'});
+           }catch(e){resetEngine(e.message)}
+           return pending;
+          }
+          async function prewarmEngine(){
+           if(readyPromise||loading||phase!=='idle')return;
+           if(await ensureControl()&&!readyPromise&&!loading&&phase==='idle')ensureWorker().catch(()=>{});
+          }""")
+          replace("gpu||=await new ArtworkGPU(canvas).init();await ensureWorker();","await Promise.all([gpu?Promise.resolve():new ArtworkGPU(canvas).init().then(value=>{gpu=value}),ensureWorker()]);")
+          replace("if(data.type==='ready'){resolveReady();resolveReady=null;return}","if(data.type==='ready'){resolveReady?.();resolveReady=null;rejectReady=null;return}")
+          replace("if(data.type==='error'){if(data.version===undefined||data.version===version)fail('Unable to prepare the artwork. '+data.message);return}","if(data.type==='error'){if(resolveReady){resetEngine('Unable to prepare the artwork. '+data.message);return}if(data.version===undefined||data.version===version)fail('Unable to prepare the artwork. '+data.message);return}")
+          replace("(performance.now()-started)/1000,Math.max(0,lastStage+0.55)","(performance.now()-started)/1000*1.20,Math.max(0,lastStage+0.65)")
+          replace("window.artworkApp={start,stop};","window.artworkApp={start,stop};\n$('#enter').addEventListener('click',prewarmEngine);\nif($('#spherePage').classList.contains('active'))prewarmEngine();")
+          app.write_text(s)
+          index=Path('_site/index.html')
+          s=index.read_text()
+          replace("browser-app.mjs?v=Reweaving_Relations_Offline_v02_candidate_20261208-050217","browser-app.mjs?v=20261221-2-prepare")
+          index.write_text(s)
+          PY
+          node --check _site/releases/live-20261207-4/browser-app.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
