@@ -115,6 +115,28 @@ jobs:
           index.write_text(s)
           PY
           node --check _site/releases/live-20261207-4/browser-app.mjs
+      - name: Synchronize background fragmentation with garment colouring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import py_compile
+          base=Path('_site')
+          release=base/'releases/live-20261207-4'
+          def change(path,old,new):
+              s=path.read_text()
+              assert s.count(old)==1, f'Unexpected source: {path}: {old}'
+              path.write_text(s.replace(old,new,1))
+          change(release/'runtime/POSE_CONTEXT_CODE.py','strength=phase(10.9,15.9)','strength=phase(16.0,25.0)')
+          change(release/'runtime/browser_bridge.py',"n=RR.op('ANIM_VIEW_'+side);v=min(16.,t)","n=RR.op('ANIM_VIEW_'+side);v=min(25.,t)")
+          change(release/'browser-app.mjs',"new Worker('./computation-worker.js')","new Worker('./computation-worker.js?v=20261221-3-order')")
+          change(release/'browser-app.mjs','if(lastStage<25&&t>=25)t=25;','if(lastStage<16&&t>=16)t=16;if(lastStage<25&&t>=25)t=25;')
+          change(release/'computation-worker.js',"nativeFetch('./runtime/'+f)","nativeFetch('./runtime/'+f+(['POSE_CONTEXT_CODE.py','browser_bridge.py'].includes(f)?'?v=20261221-3-order':''))")
+          change(base/'index.html','browser-app.mjs?v=20261221-2-prepare','browser-app.mjs?v=20261221-3-order')
+          for f in ('POSE_CONTEXT_CODE.py','browser_bridge.py'):
+              compile((release/'runtime'/f).read_text(),f,'exec')
+          PY
+          node --check _site/releases/live-20261207-4/browser-app.mjs
+          node --check _site/releases/live-20261207-4/computation-worker.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
